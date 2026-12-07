@@ -36,7 +36,16 @@
 
 ### S04: As an organizer, I want to publish and unpublish an event, so that I control when it goes public
 
-*Written by you, in pairs, during the Build 2 class. Add your three criteria here before you paste the AI prompt below.*
+Given a New Event
+When the organizer selects "Publish Event" 
+Then the details of the event can be collected and the event is published
+Given any Existing Event 
+When the organizer selects "Delete Event" 
+Then the details of the event can be collected and verified and the event is deleted after confirmation and verification
+Given any event
+When the organizer toggles between Make Public and Keep Draft
+Then the event either goes live along with price listings and details or is saved in a private folder
+
 
 ### S05: As an attendee, I want to search, filter and sort published events, so that I can find one I like
 

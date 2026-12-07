@@ -160,11 +160,11 @@ docs/              milestones, user stories and API examples
 npm start
 ```
 
-Open http://localhost:3000/docs for the API docs. Every route, its inputs and its errors are listed there, and you can send test requests from the page. The page is built from the OpenAPI document in `src/http/openapi.js`, served at `/openapi.json`, so change that file whenever you change a route.
-
-To use Hoppscotch, import `docs/hoppscotch/build-4.collection.json` (Collections, then Import, then Hoppscotch) and `docs/hoppscotch/local.environment.json` (Environments, then Import), select the environment, and run the folders in order. Each request saves the ids that the next one needs. You can also import `docs/openapi.json` into Hoppscotch, Postman or Insomnia; regenerate it with `npm run export:openapi`.
-
-For a walkthrough in the terminal, follow [docs/api-examples.md](docs/api-examples.md): every call, with `curl`, in the order create, publish, book, pay.
+The server listens on port 3000 by default; set `PORT` to choose another port.
+The Build 4 API was in memory; the current server uses SQLite as described in
+Build 5, so data persists when it stops. Follow
+[docs/api-examples.md](docs/api-examples.md) for `curl` examples covering event
+creation, publishing, search, booking, payment and cancellation.
 
 ## Build 5: SQLite and the last ticket
 
@@ -177,3 +177,31 @@ npm run oversell   # 50 people try to book the last seat at the same moment
 `npm run oversell` runs the race twice. The Build 4 way (read the tier, check in JavaScript, then save) lets all 50 bookings through. The Build 5 way takes the seats with one atomic statement, `UPDATE ticket_tiers SET sold = sold + ? WHERE id = ? AND sold + ? <= capacity`, and only the request that changed a row gets the seat: 1 succeeds, 49 get `SOLD_OUT`. `test/oversell.test.js` proves it, and fails if the fix is removed.
 
 The server's database lives in `data/ticketing.db` (set `DATABASE_PATH` to use another file). Delete the `data/` folder to start again. The schema, with its PRIMARY KEY, FOREIGN KEY, UNIQUE and CHECK constraints, is in `src/db/schema.sql`.
+
+## Build 6: try the website
+
+```bash
+npm start
+```
+
+Open [http://localhost:3000](http://localhost:3000) to browse and filter
+events. The Build 6 mock API has been replaced by authenticated requests to the
+real API. The mock payment gateway receives no card details. Checkout shows a
+five-minute seat-hold countdown.
+
+## Build 7: accounts and roles
+
+Set a private `JWT_SECRET` of at least 32 bytes before starting the server.
+For PowerShell, one option is:
+
+```powershell
+$env:JWT_SECRET = (node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))")
+npm start
+```
+
+Do not commit the generated secret. The server refuses to start without a valid
+secret. Create attendee and organizer accounts at `/login.html`. Organizers
+can create events, add tiers and publish; attendees can book, pay and see or
+cancel their own unpaid bookings at `/tickets.html`. Booking ownership is
+enforced by the API, not just by the browser. Run `npm test` for the
+authentication, role and privacy tests.
