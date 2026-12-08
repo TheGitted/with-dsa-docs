@@ -86,6 +86,30 @@ export async function listBookings() {
   return request('/api/bookings');
 }
 
+export async function joinWaitlist({ tierId, quantity } = {}) {
+  return request('/api/waitlist', {
+    method: 'POST',
+    body: { tierId, quantity }
+  });
+}
+
+export async function listWaitlistOffers() {
+  return request('/api/waitlist');
+}
+
+export async function acceptWaitlistOffer(entryId) {
+  return request(`/api/waitlist/${encodeURIComponent(entryId)}/accept`, {
+    method: 'POST'
+  });
+}
+
+export async function checkInTicket({ code, eventId } = {}) {
+  return request('/api/checkin', {
+    method: 'POST',
+    body: { code, eventId }
+  });
+}
+
 export async function signup({ email, password, role = 'attendee' }) {
   return request('/api/auth/signup', {
     method: 'POST',

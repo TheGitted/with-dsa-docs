@@ -6,15 +6,34 @@ import { createApiRouter } from './http/routes.js';
 import { createSqliteRepository } from './repositories/sqlite.js';
 import { mockPaymentGateway } from './lib/mockPaymentGateway.js';
 import { getTokenSecret } from './lib/token.js';
+import { assertTicketSigningSecret } from './lib/ticketToken.js';
+import { systemClock } from './lib/clock.js';
+import { MAINTENANCE_INTERVAL_MS } from './lib/timing.js';
+import { runMaintenance } from './jobs/maintenance.js';
 
 export function startServer(port = config.port, dependencies = {}) {
   getTokenSecret();
+  assertTicketSigningSecret();
   const ownsRepository = dependencies.repository === undefined;
   const repository = dependencies.repository
     ?? createSqliteRepository({ path: dependencies.databasePath });
   const paymentGateway = dependencies.paymentGateway ?? mockPaymentGateway;
-  const router = createApiRouter({ repository, paymentGateway });
+  const clock = dependencies.clock ?? systemClock;
+  const router = createApiRouter({
+    repository,
+    paymentGateway,
+    clock,
+    loginRateLimiter: dependencies.loginRateLimiter,
+    checkinRateLimiter: dependencies.checkinRateLimiter
+  });
   const server = createApp({ router });
+  const maintenanceTimer = setInterval(() => {
+    runMaintenance(repository, { clock }).catch((error) => {
+      console.error(`Maintenance job failed: ${error.message}`);
+    });
+  }, MAINTENANCE_INTERVAL_MS);
+  maintenanceTimer.unref();
+  server.once('close', () => clearInterval(maintenanceTimer));
 
   if (ownsRepository) {
     server.once('close', () => repository.close());

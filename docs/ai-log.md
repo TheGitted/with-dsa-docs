@@ -60,3 +60,19 @@ Every time you give an AI tool a significant prompt, add an entry. Three lines e
 - **What was wrong (or "nothing"):** The Build 6 frontend still used mock data and the API still trusted `x-user-id`; both were replaced. Build 4 tests were updated to use signed bearer tokens, and the SQLite restart test now signs up an organizer and reuses its token after restart.
 - **Rules I was unsure about:** The Build 7 prompt requires `NOT_FOUND` for another attendee's booking, while the initial S13 story said `FORBIDDEN`; followed the explicit Build 7 prompt and updated that acceptance criterion. Signup accepts all three requested roles, so a deployed version should restrict organizer/staff onboarding to an approved process.
 
+## Build 8
+
+### Prompt 1: refunds, waitlist and expiry (docs/build-8.md)
+- **What I asked:** Add the clock and refund policy, exactly-once cancellation, timed FIFO waitlist offers, unpaid-booking expiry, API/UI flows, and focused tests.
+- **What came back:** Refund calculation and previews, compare-and-set booking transitions, waitlist seat holds and acceptance, maintenance expiry, authenticated waitlist routes, and UI countdowns.
+- **What was wrong (or "nothing"):** The first full test run exposed async service failures checked with synchronous `assert.throws`, so those checks did not await their promises. Replaced them with `assert.rejects` and added an HTTP test for joining, listing and accepting a waitlist offer. The focused and full test suites pass.
+- **Rules I was unsure about:** The prompt did not specify hold or offer durations; both use five minutes, matching the existing checkout hold. Offers are for the entry's full requested quantity; strict FIFO means later entries do not leapfrog a first-in-line request that needs more seats.
+
+## Build 9
+
+### Prompt 1: ticket QR codes and staff check-in (docs/build-9.md)
+- **What I asked:** Add separate HMAC-signed ticket tokens, QR codes, atomic staff check-in, security headers, per-IP rate limits, CI, security documentation and focused tests.
+- **What came back:** Ticket signing and verification, a local QR encoder, persisted atomic check-in, a staff check-in page, HTTP security headers, rate limits, a CI workflow, an environment template and security checklist.
+- **What was wrong (or "nothing"):** The requested vendored QR encoder was absent, so I asked before substituting; the user chose a local no-dependency encoder. Initial verification used an unrealistically long sample reference that exceeded the encoder's capacity; actual generated references are nine characters, and the test now encodes a real-format signed ticket. The browser's `BarcodeDetector` API was unavailable, so independent QR decoding could not be run. The full test suite passes.
+- **Rules I was unsure about:** The prompt did not set rate-limit thresholds; login is limited to 10 attempts per IP per minute and check-in to 30. The current QR encoder supports the app's generated booking references, but a separate QR decoder was unavailable for interoperability testing.
+

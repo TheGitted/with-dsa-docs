@@ -10,6 +10,7 @@ import {
 import { fileURLToPath } from 'node:url';
 import { DomainError } from '../domain/errors.js';
 import { createRouter } from './router.js';
+import { setSecurityHeaders } from './securityHeaders.js';
 
 const DEFAULT_PUBLIC_DIR = fileURLToPath(new URL('../../public/', import.meta.url));
 const MAX_REQUEST_BYTES = 1024 * 1024;
@@ -19,11 +20,20 @@ const ERROR_STATUSES = new Map([
   ['PAYLOAD_TOO_LARGE', 413],
   ['UNAUTHENTICATED', 401],
   ['INVALID_CREDENTIALS', 401],
+  ['RATE_LIMITED', 429],
+  ['BOOKING_EXPIRED', 410],
+  ['OFFER_EXPIRED', 410],
+  ['INVALID', 400],
   ['NOT_FOUND', 404],
   ['PAYMENT_DECLINED', 402],
+  ['REFUND_FAILED', 502],
+  ['DUPLICATE_SCAN', 409],
+  ['EVENT_STARTED', 409],
   ['FORBIDDEN', 403],
   ['CONFLICT', 409],
   ['EMAIL_TAKEN', 409],
+  ['NOT_SOLD_OUT', 409],
+  ['ALREADY_ON_WAITLIST', 409],
   ['SOLD_OUT', 409],
   ['INVALID_STATE', 409],
   ['INVALID_TRANSITION', 409],
@@ -54,6 +64,7 @@ export function createApp(options = {}) {
   }
 
   return createServer((request, response) => {
+    setSecurityHeaders(response);
     handleRequest(request, response, router, publicDir).catch((error) => {
       sendError(response, error);
     });
@@ -197,7 +208,6 @@ async function serveStatic(pathname, method, response, publicDir) {
   response.statusCode = 200;
   response.setHeader('Content-Type', CONTENT_TYPES.get(extname(filePath).toLowerCase()) ?? 'application/octet-stream');
   response.setHeader('Content-Length', contents.length);
-  response.setHeader('X-Content-Type-Options', 'nosniff');
   response.end(method === 'HEAD' ? undefined : contents);
 }
 
@@ -240,7 +250,6 @@ function sendJson(response, status, body) {
   response.statusCode = status;
   response.setHeader('Content-Type', 'application/json; charset=utf-8');
   response.setHeader('Content-Length', contents.length);
-  response.setHeader('X-Content-Type-Options', 'nosniff');
   response.end(contents);
 }
 

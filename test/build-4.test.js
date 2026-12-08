@@ -3,11 +3,12 @@ import { once } from 'node:events';
 import test from 'node:test';
 import { createMemoryRepository } from '../src/repositories/memory.js';
 import { startServer } from '../src/server.js';
-import { charge } from '../src/lib/mockPaymentGateway.js';
+import { charge, refund } from '../src/lib/mockPaymentGateway.js';
 import { signToken } from '../src/lib/token.js';
 
 const TEST_SECRET = 'build-seven-tests-only-secret-key';
 process.env.JWT_SECRET = TEST_SECRET;
+process.env.TICKET_SIGNING_SECRET = 'build-nine-ticket-tests-secret-key';
 
 async function startTestServer(t, dependencies = {}) {
   const server = startServer(0, dependencies);
@@ -43,10 +44,15 @@ async function sendJson(baseUrl, path, { method = 'POST', userId, body } = {}) {
 test('REST API creates, publishes, searches, books, pays and cancels through HTTP', async (t) => {
   const repository = createMemoryRepository();
   const gatewayCalls = [];
+  const refundCalls = [];
   const paymentGateway = {
     async charge(options) {
       gatewayCalls.push(options);
       return charge(options);
+    },
+    async refund(options) {
+      refundCalls.push(options);
+      return refund(options);
     }
   };
   const baseUrl = await startTestServer(t, { repository, paymentGateway });
@@ -57,7 +63,7 @@ test('REST API creates, publishes, searches, books, pays and cancels through HTT
       title: 'Lagos Tech Meetup',
       city: 'Lagos',
       venue: 'Landmark Centre',
-      date: '2026-12-05T17:00:00Z'
+      date: '2027-12-05T17:00:00Z'
     }
   });
   assert.equal(created.status, 201);
@@ -153,8 +159,12 @@ test('REST API creates, publishes, searches, books, pays and cancels through HTT
     `/api/bookings/${booking.reference}/cancel`,
     { userId: 'ada' }
   );
-  assert.equal(paidCancellation.status, 409);
-  assert.equal((await paidCancellation.json()).error.code, 'INVALID_TRANSITION');
+  assert.equal(paidCancellation.status, 200);
+  assert.equal((await paidCancellation.json()).status, 'refunded');
+  assert.deepEqual(refundCalls, [{
+    reference: booking.reference,
+    amountCents: booking.totalCents
+  }]);
 });
 
 test('REST API returns structured validation, authentication and not-found errors', async (t) => {

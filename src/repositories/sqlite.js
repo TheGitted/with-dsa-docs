@@ -57,7 +57,29 @@ function bookingFromRow(row) {
     attendeeName: row.attendee_name,
     quantity: row.quantity,
     totalCents: row.total_cents,
-    status: row.status
+    status: row.status,
+    createdAt: row.created_at,
+    refundCents: row.refund_cents,
+    cancelledAt: row.cancelled_at,
+    expiredAt: row.expired_at,
+    checkedInAt: row.checked_in_at
+  };
+}
+
+function waitlistEntryFromRow(row) {
+  if (!row) {
+    return null;
+  }
+
+  return {
+    id: row.id,
+    tierId: row.tier_id,
+    userId: row.user_id,
+    quantity: row.quantity,
+    status: row.status,
+    createdAt: row.created_at,
+    offeredAt: row.offered_at,
+    offerExpiresAt: row.offer_expires_at
   };
 }
 
@@ -92,13 +114,13 @@ export function createSqliteRepository(options = {}) {
     'SELECT id, event_id, name, capacity, sold, price_cents FROM ticket_tiers'
   );
   const selectBooking = database.prepare(
-    'SELECT id, reference, event_id, tier_id, user_id, attendee_name, quantity, total_cents, status FROM bookings WHERE reference = ?'
+    'SELECT id, reference, event_id, tier_id, user_id, attendee_name, quantity, total_cents, status, created_at, refund_cents, cancelled_at, expired_at, checked_in_at FROM bookings WHERE reference = ?'
   );
   const selectBookings = database.prepare(
-    'SELECT id, reference, event_id, tier_id, user_id, attendee_name, quantity, total_cents, status FROM bookings'
+    'SELECT id, reference, event_id, tier_id, user_id, attendee_name, quantity, total_cents, status, created_at, refund_cents, cancelled_at, expired_at, checked_in_at FROM bookings'
   );
   const selectBookingsByUserId = database.prepare(
-    'SELECT id, reference, event_id, tier_id, user_id, attendee_name, quantity, total_cents, status FROM bookings WHERE user_id = ?'
+    'SELECT id, reference, event_id, tier_id, user_id, attendee_name, quantity, total_cents, status, created_at, refund_cents, cancelled_at, expired_at, checked_in_at FROM bookings WHERE user_id = ?'
   );
   const selectEventsByOrganizerId = database.prepare(
     'SELECT id, title, city, venue, date, organizer_id, published FROM events WHERE organizer_id = ?'
@@ -114,6 +136,28 @@ export function createSqliteRepository(options = {}) {
     FROM users
     JOIN auth_credentials ON auth_credentials.user_id = users.id
     WHERE users.id = ?
+  `);
+  const selectWaitlistEntry = database.prepare(`
+    SELECT id, tier_id, user_id, quantity, status, created_at, offered_at, offer_expires_at
+    FROM waitlist_entries
+    WHERE id = ?
+  `);
+  const selectWaitlistEntries = database.prepare(`
+    SELECT id, tier_id, user_id, quantity, status, created_at, offered_at, offer_expires_at
+    FROM waitlist_entries
+    ORDER BY created_at, rowid
+  `);
+  const selectWaitlistEntriesByTier = database.prepare(`
+    SELECT id, tier_id, user_id, quantity, status, created_at, offered_at, offer_expires_at
+    FROM waitlist_entries
+    WHERE tier_id = ?
+    ORDER BY created_at, rowid
+  `);
+  const selectWaitlistEntriesByUser = database.prepare(`
+    SELECT id, tier_id, user_id, quantity, status, created_at, offered_at, offer_expires_at
+    FROM waitlist_entries
+    WHERE user_id = ?
+    ORDER BY created_at, rowid
   `);
 
   function ensureUser(id, name, role) {
@@ -254,9 +298,9 @@ export function createSqliteRepository(options = {}) {
       database.prepare(`
         INSERT INTO bookings (
           id, reference, event_id, tier_id, user_id, attendee_name,
-          quantity, total_cents, status
+          quantity, total_cents, status, created_at, refund_cents, cancelled_at, expired_at, checked_in_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           reference = excluded.reference,
           event_id = excluded.event_id,
@@ -265,7 +309,12 @@ export function createSqliteRepository(options = {}) {
           attendee_name = excluded.attendee_name,
           quantity = excluded.quantity,
           total_cents = excluded.total_cents,
-          status = excluded.status
+          status = excluded.status,
+          created_at = excluded.created_at,
+          refund_cents = excluded.refund_cents,
+          cancelled_at = excluded.cancelled_at,
+          expired_at = excluded.expired_at,
+          checked_in_at = excluded.checked_in_at
       `).run(
         booking.id,
         booking.reference,
@@ -275,10 +324,103 @@ export function createSqliteRepository(options = {}) {
         booking.attendeeName,
         booking.quantity,
         booking.totalCents,
-        booking.status
+        booking.status,
+        booking.createdAt ?? Date.now(),
+        booking.refundCents ?? 0,
+        booking.cancelledAt ?? null,
+        booking.expiredAt ?? null,
+        booking.checkedInAt ?? null
       );
 
       return bookingFromRow(selectBooking.get(booking.reference));
+    },
+
+    async compareAndSetBookingStatus(reference, expectedStatus, nextStatus, changes = {}) {
+      const result = database.prepare(`
+        UPDATE bookings
+        SET status = ?,
+            refund_cents = COALESCE(?, refund_cents),
+            cancelled_at = COALESCE(?, cancelled_at),
+            expired_at = COALESCE(?, expired_at)
+        WHERE reference = ? AND status = ?
+      `).run(
+        nextStatus,
+        changes.refundCents ?? null,
+        changes.cancelledAt ?? null,
+        changes.expiredAt ?? null,
+        reference,
+        expectedStatus
+      );
+
+      return result.changes === 1
+        ? bookingFromRow(selectBooking.get(reference))
+        : null;
+    },
+
+    async checkInBooking(reference, eventId, checkedInAt) {
+      const result = database.prepare(`
+        UPDATE bookings
+        SET status = 'CHECKED_IN', checked_in_at = ?
+        WHERE reference = ? AND event_id = ? AND status = 'PAID'
+      `).run(checkedInAt, reference, eventId);
+
+      return {
+        changed: result.changes === 1,
+        booking: bookingFromRow(selectBooking.get(reference))
+      };
+    },
+
+    async acceptWaitlistOffer(entryId, userId, now, booking) {
+      database.exec('BEGIN IMMEDIATE');
+
+      try {
+        const result = database.prepare(`
+          UPDATE waitlist_entries
+          SET status = 'accepted'
+          WHERE id = ?
+            AND user_id = ?
+            AND status = 'offered'
+            AND offer_expires_at > ?
+        `).run(entryId, userId, now);
+
+        if (result.changes !== 1) {
+          database.exec('COMMIT');
+          return null;
+        }
+
+        database.prepare(`
+          INSERT INTO bookings (
+            id, reference, event_id, tier_id, user_id, attendee_name,
+            quantity, total_cents, status, created_at, refund_cents
+          )
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          booking.id,
+          booking.reference,
+          booking.eventId,
+          booking.tierId,
+          booking.userId,
+          booking.attendeeName,
+          booking.quantity,
+          booking.totalCents,
+          booking.status,
+          booking.createdAt,
+          booking.refundCents ?? 0
+        );
+        database.exec('COMMIT');
+        return bookingFromRow(selectBooking.get(booking.reference));
+      } catch (error) {
+        try {
+          database.exec('ROLLBACK');
+        } catch (rollbackError) {
+          throw new AggregateError(
+            [error, rollbackError],
+            'Waitlist acceptance failed and its transaction could not be rolled back'
+          );
+        }
+
+        throw error;
+      }
     },
 
     async findBookingByReference(reference) {
@@ -291,6 +433,123 @@ export function createSqliteRepository(options = {}) {
 
     async listBookingsByUserId(userId) {
       return selectBookingsByUserId.all(userId).map(bookingFromRow);
+    },
+
+    async createWaitlistEntry(entry) {
+      if (
+        !entry
+        || typeof entry.id !== 'string'
+        || typeof entry.tierId !== 'string'
+        || typeof entry.userId !== 'string'
+        || !Number.isInteger(entry.quantity)
+        || entry.quantity < 1
+        || entry.quantity > 10
+        || !Number.isSafeInteger(entry.createdAt)
+      ) {
+        throw new DomainError('VALIDATION', 'A valid waitlist entry is required');
+      }
+
+      ensureUser(entry.userId, '', 'attendee');
+
+      try {
+        database.prepare(`
+          INSERT INTO waitlist_entries (id, tier_id, user_id, quantity, status, created_at)
+          VALUES (?, ?, ?, ?, 'waiting', ?)
+        `).run(entry.id, entry.tierId, entry.userId, entry.quantity, entry.createdAt);
+      } catch (error) {
+        if (error.message.includes('waitlist_entries.tier_id')) {
+          throw new DomainError('ALREADY_ON_WAITLIST', 'You are already on this tier waitlist');
+        }
+
+        throw error;
+      }
+
+      return waitlistEntryFromRow(selectWaitlistEntry.get(entry.id));
+    },
+
+    async findWaitlistEntry(entryId) {
+      return waitlistEntryFromRow(selectWaitlistEntry.get(entryId));
+    },
+
+    async listWaitlistEntries() {
+      return selectWaitlistEntries.all().map(waitlistEntryFromRow);
+    },
+
+    async listWaitlistEntriesByTier(tierId) {
+      return selectWaitlistEntriesByTier.all(tierId).map(waitlistEntryFromRow);
+    },
+
+    async listWaitlistEntriesByUser(userId) {
+      return selectWaitlistEntriesByUser.all(userId).map(waitlistEntryFromRow);
+    },
+
+    async compareAndSetWaitlistStatus(entryId, expectedStatus, nextStatus, changes = {}) {
+      const result = database.prepare(`
+        UPDATE waitlist_entries
+        SET status = ?,
+            offered_at = COALESCE(?, offered_at),
+            offer_expires_at = COALESCE(?, offer_expires_at)
+        WHERE id = ? AND status = ?
+      `).run(
+        nextStatus,
+        changes.offeredAt ?? null,
+        changes.offerExpiresAt ?? null,
+        entryId,
+        expectedStatus
+      );
+
+      return result.changes === 1
+        ? waitlistEntryFromRow(selectWaitlistEntry.get(entryId))
+        : null;
+    },
+
+    async claimWaitlistOffer(entryId, offeredAt, offerExpiresAt) {
+      database.exec('BEGIN IMMEDIATE');
+
+      try {
+        const entry = waitlistEntryFromRow(selectWaitlistEntry.get(entryId));
+
+        if (!entry || entry.status !== 'waiting') {
+          database.exec('COMMIT');
+          return null;
+        }
+
+        const claimed = database.prepare(`
+          UPDATE waitlist_entries
+          SET status = 'offered', offered_at = ?, offer_expires_at = ?
+          WHERE id = ? AND status = 'waiting'
+        `).run(offeredAt, offerExpiresAt, entryId);
+
+        if (claimed.changes !== 1) {
+          database.exec('COMMIT');
+          return null;
+        }
+
+        const reserved = database.prepare(`
+          UPDATE ticket_tiers
+          SET sold = sold + ?
+          WHERE id = ? AND sold + ? <= capacity
+        `).run(entry.quantity, entry.tierId, entry.quantity);
+
+        if (reserved.changes !== 1) {
+          database.exec('ROLLBACK');
+          return null;
+        }
+
+        database.exec('COMMIT');
+        return waitlistEntryFromRow(selectWaitlistEntry.get(entryId));
+      } catch (error) {
+        try {
+          database.exec('ROLLBACK');
+        } catch (rollbackError) {
+          throw new AggregateError(
+            [error, rollbackError],
+            'Waitlist offer failed and its transaction could not be rolled back'
+          );
+        }
+
+        throw error;
+      }
     },
 
     async createUser(user) {

@@ -1,4 +1,4 @@
-import { createBooking, getEvent, pay } from '../api.js';
+import { createBooking, getEvent, joinWaitlist, pay } from '../api.js';
 import { el, formatEventDate, formatPrice } from '../ui.js';
 
 const eventContent = document.querySelector('#event-content');
@@ -16,6 +16,7 @@ function createTierCard(event, tier) {
   const seatsLeft = Math.max(0, tier.capacity - tier.sold);
   const maximumQuantity = Math.min(10, seatsLeft);
   const soldOut = seatsLeft === 0;
+  const maximumSelection = soldOut ? 10 : maximumQuantity;
   const quantityId = `quantity-${tier.id}`;
   const form = el('form', { className: 'tier-form' });
   const status = el('p', { className: 'form-message', 'aria-live': 'polite' });
@@ -24,18 +25,16 @@ function createTierCard(event, tier) {
     name: 'quantity',
     type: 'number',
     min: '1',
-    max: String(soldOut ? 1 : maximumQuantity),
+    max: String(maximumSelection),
     step: '1',
     value: '1',
     required: true,
-    disabled: soldOut,
     inputmode: 'numeric'
   });
   const submitButton = el('button', {
-    className: soldOut ? 'button button-disabled' : 'button button-primary',
-    type: 'submit',
-    disabled: soldOut
-  }, soldOut ? 'Sold out' : 'Reserve tickets');
+    className: 'button button-primary',
+    type: 'submit'
+  }, soldOut ? 'Join waitlist' : 'Reserve tickets');
 
   quantityInput.addEventListener('input', () => {
     if (quantityInput.value === '') {
@@ -44,8 +43,8 @@ function createTierCard(event, tier) {
 
     const quantity = Number(quantityInput.value);
 
-    if (quantity > maximumQuantity) {
-      quantityInput.value = String(maximumQuantity);
+    if (quantity > maximumSelection) {
+      quantityInput.value = String(maximumSelection);
     } else if (quantity < 1) {
       quantityInput.value = '1';
     }
@@ -56,8 +55,8 @@ function createTierCard(event, tier) {
       el('label', { htmlFor: quantityId }, `Tickets · ${tier.name}`),
       quantityInput,
       el('span', { className: 'quantity-hint' }, soldOut
-        ? 'No tickets remain'
-        : `${seatsLeft} left · up to ${maximumQuantity} per booking`)
+        ? 'Sold out · choose up to 10 tickets for the waitlist'
+        : `${seatsLeft} left · up to ${maximumSelection} per booking`)
     ]),
     submitButton,
     status
@@ -72,7 +71,7 @@ function createTierCard(event, tier) {
   form.addEventListener('submit', async (submitEvent) => {
     submitEvent.preventDefault();
 
-    if (soldOut || !form.reportValidity()) {
+    if (!form.reportValidity()) {
       return;
     }
 
@@ -81,6 +80,16 @@ function createTierCard(event, tier) {
     status.classList.remove('error-message');
 
     try {
+      if (soldOut) {
+        await joinWaitlist({
+          tierId: tier.id,
+          quantity: Number(quantityInput.value)
+        });
+        setMessage(status, 'You joined the waitlist for this ticket tier.');
+        submitButton.textContent = 'On the waitlist';
+        return;
+      }
+
       const booking = await createBooking({
         tierId: tier.id,
         quantity: Number(quantityInput.value)
@@ -212,7 +221,7 @@ function renderCheckout(event, tier, booking) {
 }
 
 function renderEvent(event) {
-  document.title = `${event.title} · Ticketing`;
+  document.title = `${event.title} · Venma`;
   const eventHeader = el('section', { className: 'event-hero' }, [
     el('p', { className: 'eyebrow' }, `${event.city} · ${formatEventDate(event.date)}`),
     el('h1', {}, event.title),

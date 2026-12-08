@@ -1,0 +1,3 @@
+export const BOOKING_HOLD_DURATION_MS = 5 * 60 * 1000;
+export const WAITLIST_OFFER_DURATION_MS = 5 * 60 * 1000;
+export const MAINTENANCE_INTERVAL_MS = 60 * 1000;

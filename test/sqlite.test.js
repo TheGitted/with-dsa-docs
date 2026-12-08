@@ -7,6 +7,7 @@ import { openDatabase } from '../src/db/connection.js';
 import { startServer } from '../src/server.js';
 
 process.env.JWT_SECRET = 'build-seven-sqlite-tests-secret-key';
+process.env.TICKET_SIGNING_SECRET = 'build-nine-sqlite-tests-secret-key';
 
 function waitForPort(server) {
   return new Promise((resolve, reject) => {

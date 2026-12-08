@@ -7,6 +7,7 @@ import { startServer } from '../src/server.js';
 
 const TEST_SECRET = 'build-seven-auth-tests-secret-key';
 process.env.JWT_SECRET = TEST_SECRET;
+process.env.TICKET_SIGNING_SECRET = 'build-nine-auth-tests-secret-key';
 
 async function startTestServer(t, repository = createMemoryRepository()) {
   const server = startServer(0, { repository });

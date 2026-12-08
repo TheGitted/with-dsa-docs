@@ -8,23 +8,50 @@ import {
   searchEventList
 } from '../services/eventService.js';
 import {
-  cancelUnpaidBooking,
+  cancelBooking,
   createBooking,
   getBookingForUser,
   listBookingsForUser,
   payForBooking
 } from '../services/bookingService.js';
+import {
+  acceptWaitlistOffer,
+  joinWaitlist,
+  listWaitlistOffers
+} from '../services/waitlistService.js';
 import { registerAuthRoutes } from '../routes/auth.js';
 import { requireRole, requireUser } from './guards.js';
+import {
+  CHECKIN_ATTEMPT_LIMIT,
+  createRateLimiter,
+  LOGIN_ATTEMPT_LIMIT,
+  RATE_LIMIT_WINDOW_MS,
+  clientIpAddress
+} from '../lib/rateLimit.js';
+import { checkInBooking } from '../services/checkinService.js';
 
 function bookingResponse(booking) {
   return { ...booking, status: booking.status.toLowerCase() };
 }
 
-export function createApiRouter({ repository, paymentGateway }) {
+export function createApiRouter({
+  repository,
+  paymentGateway,
+  clock,
+  loginRateLimiter = createRateLimiter({
+    limit: LOGIN_ATTEMPT_LIMIT,
+    windowMs: RATE_LIMIT_WINDOW_MS,
+    clock
+  }),
+  checkinRateLimiter = createRateLimiter({
+    limit: CHECKIN_ATTEMPT_LIMIT,
+    windowMs: RATE_LIMIT_WINDOW_MS,
+    clock
+  })
+}) {
   const router = createRouter();
 
-  registerAuthRoutes(router, repository);
+  registerAuthRoutes(router, repository, { loginRateLimiter });
 
   router.post('/api/events', async ({ request, body }) => {
     const user = requireRole(requireUser(request), 'organizer');
@@ -72,7 +99,7 @@ export function createApiRouter({ repository, paymentGateway }) {
     const user = requireRole(requireUser(request), 'attendee');
     return {
       status: 201,
-      body: bookingResponse(await createBooking(repository, user.id, body))
+      body: bookingResponse(await createBooking(repository, user.id, body, { clock }))
     };
   });
 
@@ -80,7 +107,7 @@ export function createApiRouter({ repository, paymentGateway }) {
     const user = requireRole(requireUser(request), 'attendee');
     return {
       status: 200,
-      body: (await listBookingsForUser(repository, user.id)).map(bookingResponse)
+      body: (await listBookingsForUser(repository, user.id, { clock })).map(bookingResponse)
     };
   });
 
@@ -101,7 +128,7 @@ export function createApiRouter({ repository, paymentGateway }) {
         paymentGateway,
         user.id,
         params.reference,
-        { decline: body?.decline ?? false }
+        { decline: body?.decline ?? false, clock }
       ))
     };
   });
@@ -110,11 +137,51 @@ export function createApiRouter({ repository, paymentGateway }) {
     const user = requireRole(requireUser(request), 'attendee');
     return {
       status: 200,
-      body: bookingResponse(await cancelUnpaidBooking(
+      body: bookingResponse(await cancelBooking(
+        repository,
+        paymentGateway,
+        user.id,
+        params.reference,
+        { clock }
+      ))
+    };
+  });
+
+  router.post('/api/waitlist', async ({ request, body }) => {
+    const user = requireRole(requireUser(request), 'attendee');
+    return {
+      status: 201,
+      body: await joinWaitlist(repository, user.id, body, { clock })
+    };
+  });
+
+  router.get('/api/waitlist', async ({ request }) => {
+    const user = requireRole(requireUser(request), 'attendee');
+    return {
+      status: 200,
+      body: await listWaitlistOffers(repository, user.id)
+    };
+  });
+
+  router.post('/api/waitlist/:entryId/accept', async ({ request, params }) => {
+    const user = requireRole(requireUser(request), 'attendee');
+    return {
+      status: 201,
+      body: bookingResponse(await acceptWaitlistOffer(
         repository,
         user.id,
-        params.reference
+        params.entryId,
+        { clock }
       ))
+    };
+  });
+
+  router.post('/api/checkin', async ({ request, body }) => {
+    checkinRateLimiter(clientIpAddress(request));
+    requireRole(requireUser(request), 'staff');
+    return {
+      status: 200,
+      body: await checkInBooking(repository, body, { clock })
     };
   });
 

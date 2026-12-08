@@ -1,6 +1,8 @@
-# Event Ticketing and Booking: Course Capstone
+# Venma: Event Ticketing and Booking Capstone
 
-**Organizers publish events. Attendees buy tickets. Staff check people in with QR codes.**
+**Event Managing Made Easy**
+
+Organizers publish events. Attendees buy tickets. Staff check people in with QR codes.
 
 You will build a full-stack ticketing platform over nine weekly Build sessions, using an AI coding tool as your partner. The app looks simple on the surface. It hides three hard problems, and solving them well is what this project is about.
 
@@ -205,3 +207,17 @@ can create events, add tiers and publish; attendees can book, pay and see or
 cancel their own unpaid bookings at `/tickets.html`. Booking ownership is
 enforced by the API, not just by the browser. Run `npm test` for the
 authentication, role and privacy tests.
+
+## Build 9: staff check-in and ticket security
+
+Set both `JWT_SECRET` and `TICKET_SIGNING_SECRET` before starting the server.
+Use separate random values of at least 32 bytes; `.env.example` lists the
+required names, and `.env` files are ignored by Git. The server refuses to
+start if either secret is missing, too short, or equal to the other.
+
+Attendees see a signed QR code for each paid booking at `/tickets.html`.
+Staff sign in with a staff account and open `/checkin.html`; enter the event ID
+and paste a ticket code or use a keyboard-wedge scanner. A paid booking can be
+checked in once. Invalid, cancelled, refunded, wrong-event and repeated scans
+are rejected. `npm test` covers the check-in race, and GitHub Actions runs it
+for every push and pull request.

@@ -1,4 +1,4 @@
-# API examples (Build 7)
+# API examples (Build 9)
 
 Set `JWT_SECRET` to a private random value of at least 32 bytes before starting
 the server. Never commit the secret. The server stores application data and
@@ -130,19 +130,68 @@ curl -s -X POST "http://localhost:3000/api/bookings/$REFERENCE/pay" \
 
 Retry with `"decline":false` to simulate successful payment.
 
-## 12. Cancel an unpaid booking
+## 12. Cancel a booking
+
+The tickets page previews the refund before confirmation. Paid cancellations
+refund 100% at least seven days before the event, 50% at least two days before,
+and 0% less than two days before. Seats are released in each case.
 
 ```bash
 curl -s -X POST "http://localhost:3000/api/bookings/$REFERENCE/cancel" \
   -H "authorization: Bearer $ATTENDEE_TOKEN"
 ```
 
-Only the attendee who created a booking can pay for or cancel it. Paid bookings
-cannot be cancelled in this build.
+An event that has already started cannot be cancelled. A booking can only be
+cancelled once. Unpaid bookings can also be cancelled; their seats are released
+without a refund.
 
-## 13. List your organizer events
+## 13. Join a waitlist and accept an offer
+
+Join when the tier is sold out. A repeat join returns `ALREADY_ON_WAITLIST`;
+joining while any seats remain returns `NOT_SOLD_OUT`.
+
+```bash
+curl -s -X POST http://localhost:3000/api/waitlist \
+  -H 'content-type: application/json' -H "authorization: Bearer $ATTENDEE_TOKEN" \
+  -d "{\"tierId\":\"$TIER_ID\",\"quantity\":1}"
+```
+
+Save the returned entry `id` as `WAITLIST_ENTRY_ID`. When seats are released,
+the first person in line receives a five-minute offer once all of their
+requested seats are available; the offer holds those seats. List your active
+offers and accept one with:
+
+```bash
+curl -s http://localhost:3000/api/waitlist \
+  -H "authorization: Bearer $ATTENDEE_TOKEN"
+curl -s -X POST "http://localhost:3000/api/waitlist/$WAITLIST_ENTRY_ID/accept" \
+  -H "authorization: Bearer $ATTENDEE_TOKEN"
+```
+
+An accepted offer creates a pending booking that must be paid before its
+five-minute booking hold expires. An expired offer returns `OFFER_EXPIRED` and
+the seats are offered to the next person in line when their full requested
+quantity is available.
+
+## 14. List your organizer events
 
 ```bash
 curl -s http://localhost:3000/api/organizer/events \
   -H "authorization: Bearer $ORGANIZER_TOKEN"
 ```
+
+## 15. Check in a ticket
+
+Sign in as a staff account and save its token as `STAFF_TOKEN`. The attendee's
+paid-booking QR code contains the signed ticket code, not personal details.
+Submit the code and the event ID selected by staff:
+
+```bash
+curl -s -X POST http://localhost:3000/api/checkin \
+  -H 'content-type: application/json' -H "authorization: Bearer $STAFF_TOKEN" \
+  -d "{\"eventId\":\"$EVENT_ID\",\"code\":\"$TICKET_CODE\"}"
+```
+
+Only a paid ticket for that event can be checked in. A repeated scan returns
+`DUPLICATE_SCAN` with the first check-in time; an invalid, cancelled, refunded
+or wrong-event code returns `INVALID`.

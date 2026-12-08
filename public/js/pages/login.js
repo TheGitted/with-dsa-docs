@@ -13,7 +13,11 @@ function showStatus(id, message, isError = false) {
 }
 
 function destination(role) {
-  return role === 'organizer' ? '/organizer.html' : '/tickets.html';
+  if (role === 'organizer') {
+    return '/organizer.html';
+  }
+
+  return role === 'staff' ? '/checkin.html' : '/tickets.html';
 }
 
 loginForm.addEventListener('submit', async (event) => {

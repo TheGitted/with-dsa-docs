@@ -467,6 +467,27 @@ button:disabled {
   color: var(--muted);
 }
 
+.ticket-qr {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.ticket-qr canvas {
+  width: 180px;
+  height: 180px;
+  image-rendering: pixelated;
+}
+
+.ticket-qr p {
+  margin: 0;
+}
+
 .organizer-event {
   display: grid;
   gap: 0.75rem;
@@ -489,6 +510,15 @@ button:disabled {
 
 .success-message {
   color: var(--teal);
+}
+
+.checkin-page {
+  max-width: 760px;
+}
+
+.checkin-card {
+  max-width: 620px;
+  margin: 1.5rem 0;
 }
 
 .event-page {

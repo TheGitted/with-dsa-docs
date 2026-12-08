@@ -9,6 +9,7 @@ export function createMemoryRepository() {
   const tiers = new Map();
   const bookings = new Map();
   const bookingsByReference = new Map();
+  const waitlistEntries = new Map();
   const users = new Map();
   const usersByEmail = new Map();
 
@@ -146,8 +147,75 @@ export function createMemoryRepository() {
       }
 
       const savedBooking = copy(booking);
+      savedBooking.createdAt ??= Date.now();
+      savedBooking.refundCents ??= 0;
+      savedBooking.cancelledAt ??= null;
+      savedBooking.expiredAt ??= null;
+      savedBooking.checkedInAt ??= null;
       bookings.set(booking.id, savedBooking);
       bookingsByReference.set(booking.reference, savedBooking);
+      return copy(savedBooking);
+    },
+
+    async compareAndSetBookingStatus(reference, expectedStatus, nextStatus, changes = {}) {
+      const booking = bookingsByReference.get(reference);
+
+      if (!booking || booking.status !== expectedStatus) {
+        return null;
+      }
+
+      booking.status = nextStatus;
+
+      if (changes.refundCents !== undefined) {
+        booking.refundCents = changes.refundCents;
+      }
+
+      if (changes.cancelledAt !== undefined) {
+        booking.cancelledAt = changes.cancelledAt;
+      }
+
+      if (changes.expiredAt !== undefined) {
+        booking.expiredAt = changes.expiredAt;
+      }
+
+      return copy(booking);
+    },
+
+    async checkInBooking(reference, eventId, checkedInAt) {
+      const booking = bookingsByReference.get(reference);
+
+      if (!booking) {
+        return { changed: false, booking: null };
+      }
+
+      const changed = booking.eventId === eventId && booking.status === 'PAID';
+
+      if (changed) {
+        booking.status = 'CHECKED_IN';
+        booking.checkedInAt = checkedInAt;
+      }
+
+      return { changed, booking: copy(booking) };
+    },
+
+    async acceptWaitlistOffer(entryId, userId, now, booking) {
+      const entry = waitlistEntries.get(entryId);
+
+      if (
+        !entry
+        || entry.userId !== userId
+        || entry.status !== 'offered'
+        || entry.offerExpiresAt <= now
+      ) {
+        return null;
+      }
+
+      entry.status = 'accepted';
+      const savedBooking = copy(booking);
+      savedBooking.refundCents ??= 0;
+      savedBooking.checkedInAt ??= null;
+      bookings.set(savedBooking.id, savedBooking);
+      bookingsByReference.set(savedBooking.reference, savedBooking);
       return copy(savedBooking);
     },
 
@@ -164,6 +232,106 @@ export function createMemoryRepository() {
       return [...bookings.values()]
         .filter((booking) => booking.userId === userId)
         .map(copy);
+    },
+
+    async createWaitlistEntry(entry) {
+      if (
+        !entry
+        || typeof entry.id !== 'string'
+        || typeof entry.tierId !== 'string'
+        || typeof entry.userId !== 'string'
+        || !Number.isInteger(entry.quantity)
+        || entry.quantity < 1
+        || entry.quantity > 10
+        || !Number.isSafeInteger(entry.createdAt)
+      ) {
+        throw new DomainError('VALIDATION', 'A valid waitlist entry is required');
+      }
+
+      const duplicate = [...waitlistEntries.values()].some((candidate) => (
+        candidate.tierId === entry.tierId
+        && candidate.userId === entry.userId
+        && ['waiting', 'offered'].includes(candidate.status)
+      ));
+
+      if (duplicate) {
+        throw new DomainError('ALREADY_ON_WAITLIST', 'You are already on this tier waitlist');
+      }
+
+      const savedEntry = {
+        ...copy(entry),
+        status: 'waiting',
+        offeredAt: null,
+        offerExpiresAt: null
+      };
+      waitlistEntries.set(savedEntry.id, savedEntry);
+      return copy(savedEntry);
+    },
+
+    async findWaitlistEntry(entryId) {
+      const entry = waitlistEntries.get(entryId);
+      return entry ? copy(entry) : null;
+    },
+
+    async listWaitlistEntries() {
+      return [...waitlistEntries.values()]
+        .sort((left, right) => left.createdAt - right.createdAt)
+        .map(copy);
+    },
+
+    async listWaitlistEntriesByTier(tierId) {
+      return [...waitlistEntries.values()]
+        .filter((entry) => entry.tierId === tierId)
+        .sort((left, right) => left.createdAt - right.createdAt)
+        .map(copy);
+    },
+
+    async listWaitlistEntriesByUser(userId) {
+      return [...waitlistEntries.values()]
+        .filter((entry) => entry.userId === userId)
+        .sort((left, right) => left.createdAt - right.createdAt)
+        .map(copy);
+    },
+
+    async compareAndSetWaitlistStatus(entryId, expectedStatus, nextStatus, changes = {}) {
+      const entry = waitlistEntries.get(entryId);
+
+      if (!entry || entry.status !== expectedStatus) {
+        return null;
+      }
+
+      entry.status = nextStatus;
+
+      if (changes.offeredAt !== undefined) {
+        entry.offeredAt = changes.offeredAt;
+      }
+
+      if (changes.offerExpiresAt !== undefined) {
+        entry.offerExpiresAt = changes.offerExpiresAt;
+      }
+
+      return copy(entry);
+    },
+
+    async claimWaitlistOffer(entryId, offeredAt, offerExpiresAt) {
+      const entry = waitlistEntries.get(entryId);
+      const tier = entry ? tiers.get(entry.tierId) : null;
+
+      if (
+        !entry
+        || entry.status !== 'waiting'
+        || !tier
+        || tier.capacity - tier.sold < entry.quantity
+      ) {
+        return null;
+      }
+
+      entry.status = 'offered';
+      entry.offeredAt = offeredAt;
+      entry.offerExpiresAt = offerExpiresAt;
+      tier.sold += entry.quantity;
+      tier.seatsLeft = tier.capacity - tier.sold;
+      return copy(entry);
     },
 
     async createUser(user) {

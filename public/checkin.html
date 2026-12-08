@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#102a43">
+    <title>Staff check-in · Venma</title>
+    <link rel="stylesheet" href="/css/styles.css">
+    <script type="module" src="/js/pages/checkin.js"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="Venma home">Venma</a>
+      <nav aria-label="Main navigation">
+        <a href="/">Discover events</a>
+        <a href="/tickets.html">My tickets</a>
+        <a aria-current="page" href="/checkin.html">Staff check-in</a>
+      </nav>
+    </header>
+    <main class="page-shell account-page checkin-page">
+      <p class="eyebrow">Door staff</p>
+      <h1 class="page-title">Check in a ticket.</h1>
+      <p id="checkin-status" class="form-message" role="status" aria-live="polite">
+        Sign in with a staff account to continue.
+      </p>
+      <section class="account-card checkin-card" aria-labelledby="checkin-heading">
+        <h2 id="checkin-heading">Verify ticket</h2>
+        <form id="checkin-form" class="stack-form">
+          <div class="filter-field">
+            <label for="event-id">Event ID</label>
+            <input id="event-id" name="eventId" autocomplete="off" required>
+          </div>
+          <div class="filter-field">
+            <label for="ticket-code">Ticket code</label>
+            <input id="ticket-code" name="code" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+            <span class="field-hint">Paste the code or scan it with a keyboard-wedge scanner.</span>
+          </div>
+          <button class="button button-primary" type="submit">Check in</button>
+        </form>
+      </section>
+      <button id="logout" class="button button-quiet" type="button">Sign out</button>
+    </main>
+    <footer class="site-footer">
+      <p>Find your people. Make a day of it.</p>
+      <span>Only paid tickets for this event can be checked in.</span>
+    </footer>
+  </body>
+</html>
